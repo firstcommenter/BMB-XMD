@@ -54,6 +54,27 @@
 
 
 
+---
+
+### 👤 collaboration(nova xmd)
+<p align="center">
+  <i>The legends behind this project:</i>
+</p>
+<p align="center">
+<a href="https://github.com/novaxmd/BMB-TECH/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=novaxmd/BMB-TECH" />
+</a>
+</p>
+
+<p align="center">
+  <a><img src='https://i.imgur.com/LyHic3i.gif' width="120"/></a>
+  <a><img src='https://i.imgur.com/LyHic3i.gif' width="120"/></a>
+  <a><img src='https://i.imgur.com/LyHic3i.gif' width="120"/></a>
+</p>
+
+
+
+
 
 ## 🛠️ **Configuration**
 
