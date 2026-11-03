@@ -1,221 +1,307 @@
 const { bmbtz } = require("../../devbmb/bmbtz");
-const axios = require("axios");
-const yts = require("yt-search");
-const buttons = require("../../lib/buttons");
-const { generateWAMessageFromContent, proto, prepareWAMessageMedia } = require("@whiskeysockets/baileys");
+const axios = require('axios');
+const yts = require('yt-search');
 
-const BOT_NAME = "BMB-TECH";
-const API_BASE = "https://vidkraken.com/api/v2";
-const API_KEY = "efe5db76-0e0a-48fc-be5d-7b7dd1c5cb89";
-const API_TIMEOUT_MS = 60000;
+const BOT_NAME = 'BMB-TECH'; // Change as you want
+const NEWSLETTER_JID = '120363382023564830@newsletter';
+const NEWSLETTER_NAME = 'Bmb Tech Info';
 
-const buildCaption = (video) =>
-  `*${BOT_NAME} MUSIC PLAYER*\n\n` +
-  `╭───────────────◆\n` +
-  `│⿻ *Title:* ${video.title}\n` +
-  `│⿻ *Duration:* ${video.timestamp || "LIVE"}\n` +
-  `│⿻ *Views:* ${Number(video.views || 0).toLocaleString()}\n` +
-  `│⿻ *Uploaded:* ${video.ago || "-"}\n` +
-  `│⿻ *Channel:* ${(video.author && video.author.name) || "-"}\n` +
-  `╰────────────────◆\n\n` +
-  `🔗 ${video.url}\n\n` +
-  `Choose the format to download:`;
+const API_BASE = 'https://apiziaul.vercel.app/api/downloader';
+const API_TIMEOUT_MS = 30000;
 
-// Delay helper for polling status
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * What the user sees (2 messages, nothing else):
+ *   1. the picture with the details, sent as soon as the YouTube search is done
+ *   2. the song / video itself
+ *
+ * To make it fast, the request that fetches the download link is started at the same time as
+ * the search (audio) or at the same time as the caption is sent (video), instead of one after another.
+ */
 
-async function fetchDownloadLink(videoUrl, format = "360") {
-  try {
-    // Step 1: Submit download request via POST
-    const postResponse = await axios.post(
-      `${API_BASE}/download`,
-      { url: videoUrl, format: format },
-      {
-        headers: {
-          "Authorization": `Bearer ${API_KEY}`,
-          "Content-Type": "application/json"
-        },
-        timeout: API_TIMEOUT_MS,
-      }
-    );
-
-    const jobId = postResponse.data && (postResponse.data.jobId || postResponse.data.id || postResponse.data.result?.jobId);
-    
-    // If link is provided directly without a job ID
-    if (postResponse.data && postResponse.data.downloadUrl) {
-      return postResponse.data.downloadUrl;
-    }
-
-    if (!jobId) {
-      throw new Error("Failed to obtain download jobId from API.");
-    }
-
-    // Step 2 & 3: Poll for status until the file is ready
-    for (let attempt = 1; attempt <= 15; attempt++) {
-      await delay(3000); // Wait 3 seconds per attempt
-      const statusResponse = await axios.get(
-        `${API_BASE}/download/${jobId}`,
-        {
-          headers: {
-            "Authorization": `Bearer ${API_KEY}`
-          },
-          timeout: API_TIMEOUT_MS,
-        }
-      );
-
-      const resData = statusResponse.data;
-      if (resData) {
-        if (resData.status === "completed" && (resData.downloadUrl || resData.result?.downloadUrl)) {
-          return resData.downloadUrl || resData.result.downloadUrl;
-        }
-        if (resData.status === "failed") {
-          throw new Error("Download process failed on server.");
-        }
-      }
-    }
-    throw new Error("Download timed out waiting for server processing.");
-  } catch (error) {
-    throw error;
-  }
-}
-
-const sendText = (client, to, ms, message) =>
-  client.sendMessage(to, { text: message }, { quoted: ms });
-
-async function sendMusicCard(chatId, client, video, query, prefix) {
-  const p = prefix || ".";
-  const media = await prepareWAMessageMedia(
-    { image: { url: video.thumbnail } },
-    { upload: client.waUploadToServer }
+const buildCaption = (type, video) => {
+  const banner = type === "video" ? `${BOT_NAME} VIDEO PLAYER` : `${BOT_NAME} SONG PLAYER`;
+  return (
+    `*${banner}*\n\n` +
+    `╭───────────────◆\n` +
+    `│⿻ *Title:* ${video.title}\n` +
+    `│⿻ *Duration:* ${video.timestamp || 'LIVE'}\n` +
+    `│⿻ *Views:* ${Number(video.views || 0).toLocaleString()}\n` +
+    `│⿻ *Uploaded:* ${video.ago || '-'}\n` +
+    `│⿻ *Channel:* ${(video.author && video.author.name) || '-'}\n` +
+    `╰────────────────◆\n\n` +
+    `🔗 ${video.url}`
   );
-  const header = proto.Message.InteractiveMessage.Header.create({
-    hasMediaAttachment: true,
-    ...media,
-  });
-  const interactive = proto.Message.InteractiveMessage.create({
-    body: proto.Message.InteractiveMessage.Body.create({ text: buildCaption(video) }),
-    footer: proto.Message.InteractiveMessage.Footer.create({ text: buttons.FOOTER || "© BMB-TECH" }),
-    header,
-    nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
-      messageVersion: 1,
-      buttons: [
-        { name: "quick_reply", buttonParamsJson: JSON.stringify({ display_text: "🎵 Audio", id: `${p}play audio ${query}` }) },
-        { name: "quick_reply", buttonParamsJson: JSON.stringify({ display_text: "🎬 Video", id: `${p}play video ${query}` }) },
-        { name: "quick_reply", buttonParamsJson: JSON.stringify({ display_text: "📄 Song (Document)", id: `${p}play document ${query}` }) },
-      ],
-    }),
-  });
-  const content = {
-    viewOnceMessage: {
-      message: {
-        messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
-        interactiveMessage: interactive,
-      },
-    },
-  };
-  const message = generateWAMessageFromContent(chatId, content, {
-    userJid: (client.user && client.user.id) || "",
-  });
-  if (typeof client.rememberSentId === "function") client.rememberSentId(message.key.id);
-  await client.relayMessage(chatId, message.message, { messageId: message.key.id });
-}
+};
 
-async function showFormatChoices(chatId, client, ms, query, prefix) {
-  const search = await yts(query);
-  const video = search.videos && search.videos[0];
-  if (!video) return sendText(client, chatId, ms, "No results found for your query.");
-  try {
-    return await sendMusicCard(chatId, client, video, query, prefix);
-  } catch (error) {
-    console.error("[PLAY] Image button card failed:", error && error.message ? error.message : error);
-    const p = prefix || ".";
-    return buttons.sendButtons(client, chatId, {
-      body: buildCaption(video),
-      title: "MUSIC DOWNLOAD",
-      thumbnail: video.thumbnail,
-      buttons: [
-        { text: "🎵 Audio", id: `${p}play audio ${query}` },
-        { text: "🎬 Video", id: `${p}play video ${query}` },
-        { text: "📄 Song (Document)", id: `${p}play document ${query}` },
-      ],
-    });
-  }
-}
+// getContextInfo takes the query and the bot name, and includes body and title
+const getContextInfo = (query = '', botName = BOT_NAME) => ({
+  forwardingScore: 1,
+  isForwarded: true,
+  forwardedNewsletterMessageInfo: {
+    newsletterJid: NEWSLETTER_JID,
+    newsletterName: NEWSLETTER_NAME,
+    serverMessageId: -1
+  },
+  body: query ? `Requested song: ${query}` : undefined,
+  title: botName
+});
 
-async function downloadMedia(chatId, client, ms, kind, query) {
-  const search = await yts(query);
-  const video = search.videos && search.videos[0];
-  if (!video) return sendText(client, chatId, ms, "No results found for your query.");
-
-  // Select format based on file type (audio uses default format or mp3, video uses 360 or your preference)
-  const formatType = kind === "video" ? "360" : "mp3";
-  const downloadUrl = await fetchDownloadLink(video.url, formatType);
-  const safeTitle = String(video.title).replace(/[\\/:*?"<>|]/g, "");
-
-  if (kind === "audio") {
-    return client.sendMessage(chatId, {
-      audio: { url: downloadUrl },
-      mimetype: "audio/mpeg",
-      fileName: `${safeTitle}.mp3`,
-      title: BOT_NAME,
-      body: `Requested song: ${query}`,
-      image: { url: video.thumbnail, renderSmallThumbnail: true },
-    }, { quoted: ms });
-  }
-
-  if (kind === "document") {
-    return client.sendMessage(chatId, {
-      document: { url: downloadUrl },
-      mimetype: "audio/mpeg",
-      fileName: `${safeTitle}.mp3`,
-    }, { quoted: ms });
-  }
-
-  return client.sendMessage(chatId, {
-    video: { url: downloadUrl },
-    mimetype: "video/mp4",
-    fileName: `${safeTitle}.mp4`,
-  }, { quoted: ms });
-}
-
-bmbtz(
-  { nomCom: "play", categorie: "Search", reaction: "🎵" },
-  async (chatId, client, options) => {
-    const { ms, arg, prefixe } = options;
-    const args = Array.isArray(arg) ? arg : [];
-    const selectedKind = ["audio", "video", "document"].includes(String(args[0] || "").toLowerCase())
-      ? String(args[0]).toLowerCase()
-      : null;
-    const query = (selectedKind ? args.slice(1) : args).join(" ").trim();
-
-    if (!query) return sendText(client, chatId, ms, "Please provide a song name or keyword.");
-
+/** Asks the download API for a link. One retry, because this API sometimes fails on the first try. */
+async function fetchDownloadLink(endpoint, params) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      if (selectedKind) return await downloadMedia(chatId, client, ms, selectedKind, query);
-      return await showFormatChoices(chatId, client, ms, query, prefixe);
-    } catch (error) {
-      console.error("[PLAY] Error:", error);
-      return sendText(client, chatId, ms, "An error occurred while processing your request.");
+      const response = await axios.get(`${API_BASE}/${endpoint}`, { params, timeout: API_TIMEOUT_MS });
+      const data = response && response.data;
+      if (data && data.status && data.result && data.result.downloadUrl) return data.result;
+      lastError = new Error('The download API did not return a link.');
+    } catch (err) {
+      lastError = err;
     }
   }
-);
+  throw lastError;
+}
 
-for (const command of [
-  { nomCom: "song", reaction: "🎶", ask: "Please provide a song name or keyword." },
-  { nomCom: "video", reaction: "🎬", ask: "Please provide a video name or keyword." },
-]) {
+/** Starts a request now and makes sure an early failure can never crash the bot while we wait for the search. */
+function startEarly(promiseFactory) {
+  const promise = promiseFactory();
+  promise.catch(() => {});
+  return promise;
+}
+
+const text = (client, to, ms, message) =>
+  client.sendMessage(to, { text: message, contextInfo: getContextInfo() }, { quoted: ms });
+
+/**
+ * One implementation for the three commands.
+ *   kind "audio"    -> .play  (audio message)
+ *   kind "document" -> .song  (audio as a file)
+ *   kind "video"    -> .video (mp4)
+ */
+function registerCommand({ nomCom, reaction, kind, askText, label }) {
   bmbtz(
-    { nomCom: command.nomCom, categorie: "Search", reaction: command.reaction },
-    async (chatId, client, options) => {
-      const { ms, arg, prefixe } = options;
-      const query = (Array.isArray(arg) ? arg : []).join(" ").trim();
-      if (!query) return sendText(client, chatId, ms, command.ask);
+    { nomCom, categorie: "Search", reaction },
+    async (origineMessage, client, commandeOptions) => {
+      const { ms, arg } = commandeOptions;
+      const query = arg.join(' ');
+      if (!query) return text(client, origineMessage, ms, askText);
+
       try {
-        return await showFormatChoices(chatId, client, ms, query, prefixe);
-      } catch (error) {
-        console.error(`[${command.nomCom.toUpperCase()}] Error:`, error);
-        return sendText(client, chatId, ms, "An error occurred while processing your request.");
+        // Audio: the API takes the search words, so it can start at the same moment as the search.
+        const audioLinkEarly = kind !== 'video'
+          ? startEarly(() => fetchDownloadLink('ytplaymp3', { query }))
+          : null;
+
+        const search = await yts(query);
+        const video = search.videos[0];
+        if (!video) return text(client, origineMessage, ms, 'No results found for your query.');
+
+        // Video: the API needs the YouTube link, so it starts right after the search...
+        const videoLinkEarly = kind === 'video'
+          ? startEarly(() => fetchDownloadLink('ytmp4', { url: video.url }))
+          : null;
+
+        // ...while the picture with the details is already on its way.
+        await client.sendMessage(
+          origineMessage,
+          {
+            image: { url: video.thumbnail },
+            caption: buildCaption(kind === 'video' ? 'video' : (kind === 'document' ? 'song' : 'audio'), video),
+            contextInfo: getContextInfo(kind === 'audio' ? query : '')
+          },
+          { quoted: ms }
+        );
+
+        let result;
+        try {
+          result = await (audioLinkEarly || videoLinkEarly);
+        } catch (err) {
+          console.error(`[${nomCom.toUpperCase()}] download link error:`, err && err.message ? err.message : err);
+          return text(client, origineMessage, ms, `Failed to retrieve the ${label} download link.`);
+        }
+
+        const safeTitle = video.title.replace(/[\\/:*?"<>|]/g, '');
+        const downloadUrl = result.downloadUrl;
+
+        if (kind === 'audio') {
+          const fileName = `${result.title || safeTitle}.mp3`;
+          await client.sendMessage(
+            origineMessage,
+            {
+              audio: { url: downloadUrl },
+              mimetype: 'audio/mpeg',
+              fileName,
+              title: BOT_NAME,
+              body: `Requested song :${query}`,
+              image: { url: video.thumbnail, renderSmallThumbnail: true },
+              contextInfo: getContextInfo()
+            },
+            { quoted: ms }
+          );
+        } else if (kind === 'document') {
+          const fileName = `${result.title || safeTitle}.mp3`;
+          await client.sendMessage(
+            origineMessage,
+            { document: { url: downloadUrl }, mimetype: 'audio/mpeg', fileName },
+            { quoted: ms }
+          );
+        } else {
+          const fileName = `${result.title || result.filename || safeTitle}.mp4`;
+          await client.sendMessage(
+            origineMessage,
+            { video: { url: downloadUrl }, mimetype: 'video/mp4', fileName },
+            { quoted: ms }
+          );
+        }
+      } catch (err) {
+        console.error(`[${nomCom.toUpperCase()}] Error:`, err);
+        await text(client, origineMessage, ms, 'An error occurred while processing your request.');
       }
     }
   );
 }
+
+// SONG COMMAND (audio as document) - sends the file straight away
+registerCommand({ nomCom: "song", reaction: "🎶", kind: "document", askText: 'Please provide a song name or keyword.', label: 'MP3' });
+
+// ---------------------------------------------------------------------------
+// PLAY and VIDEO with buttons (Toxic-MD style)
+//   .play <name>  or  .video <name>  -> picture + details + 3 buttons: [🎵 AUDIO] [📄 DOCUMENT] [🎬 VIDEO]
+//   tapping a button sends that format for the song that was found.
+// The buttons carry a short code; the found video is kept in memory for 30 minutes.
+// ---------------------------------------------------------------------------
+let buttons = null;
+try {
+  buttons = require('../../lib/buttons');
+} catch (e) {
+  console.log('⚠️ [play] lib/buttons.js is missing - upload it to get the buttons. Using plain text for now.');
+}
+
+const CHOICE_TTL_MS = 30 * 60 * 1000;
+const pending = new Map(); // code -> { video, query, at }
+
+function rememberChoice(video, query) {
+  const now = Date.now();
+  for (const [k, v] of pending) if (now - v.at > CHOICE_TTL_MS) pending.delete(k);
+  if (pending.size > 500) pending.delete(pending.keys().next().value);
+  let code;
+  do { code = Math.random().toString(36).slice(2, 8); } while (pending.has(code));
+  pending.set(code, { video, query, at: now });
+  return code;
+}
+
+async function pictureOf(video) {
+  try {
+    const res = await axios.get(video.thumbnail, { responseType: 'arraybuffer', timeout: 8000 });
+    return Buffer.from(res.data);
+  } catch (e) {
+    return undefined; // the picture from settings.js is used instead
+  }
+}
+
+function registerChoice({ nomCom, reaction, askText, banner }) {
+  bmbtz(
+    { nomCom, categorie: "Search", reaction },
+    async (origineMessage, client, commandeOptions) => {
+      const { ms, arg, prefixe, mybotpic } = commandeOptions;
+      const query = arg.join(' ');
+      if (!query) return text(client, origineMessage, ms, askText);
+      const p = prefixe || '.';
+
+      try {
+        const search = await yts(query);
+        const video = search.videos[0];
+        if (!video) return text(client, origineMessage, ms, 'No results found for your query.');
+
+        const code = rememberChoice(video, query);
+        const list = [
+          { text: '🎵 AUDIO', id: `${p}playaudio ${code}` },
+          { text: '📄 DOCUMENT', id: `${p}playdoc ${code}` },
+          { text: '🎬 VIDEO', id: `${p}playvideo ${code}` },
+        ];
+        const body = buildCaption(banner, video);
+
+        if (!buttons) {
+          return text(client, origineMessage, ms, `${body}\n\nType one of these:\n${list.map((b) => '• ' + b.id).join('\n')}`);
+        }
+        await buttons.sendButtons(client, origineMessage, {
+          body,
+          title: banner === 'video' ? 'VIDEO PLAYER' : 'SONG PLAYER',
+          buttons: list,
+          thumbnail: await pictureOf(video),
+          mybotpic,
+        });
+      } catch (err) {
+        console.error(`[${nomCom.toUpperCase()}] Error:`, err);
+        await text(client, origineMessage, ms, 'An error occurred while processing your request.');
+      }
+    }
+  );
+}
+
+/** The commands behind the buttons. They are hidden from the menu. */
+function registerDeliver({ nomCom, kind, label, reaction }) {
+  bmbtz(
+    { nomCom, categorie: "Search", reaction, hidden: true },
+    async (origineMessage, client, commandeOptions) => {
+      const { ms, arg } = commandeOptions;
+      const item = pending.get(String((arg && arg[0]) || '').trim());
+      if (!item) {
+        return text(client, origineMessage, ms, 'This choice has expired. Search again, for example: .play <song name>');
+      }
+      const { video, query } = item;
+      try {
+        let result;
+        try {
+          result = kind === 'video'
+            ? await fetchDownloadLink('ytmp4', { url: video.url })
+            : await fetchDownloadLink('ytplaymp3', { query: video.title || query });
+        } catch (err) {
+          console.error(`[${nomCom.toUpperCase()}] download link error:`, err && err.message ? err.message : err);
+          return text(client, origineMessage, ms, `Failed to retrieve the ${label} download link.`);
+        }
+
+        const safeTitle = video.title.replace(/[\\/:*?"<>|]/g, '');
+        const downloadUrl = result.downloadUrl;
+
+        if (kind === 'audio') {
+          await client.sendMessage(
+            origineMessage,
+            {
+              audio: { url: downloadUrl },
+              mimetype: 'audio/mpeg',
+              fileName: `${result.title || safeTitle}.mp3`,
+              title: BOT_NAME,
+              body: `Requested song :${query}`,
+              image: { url: video.thumbnail, renderSmallThumbnail: true },
+              contextInfo: getContextInfo()
+            },
+            { quoted: ms }
+          );
+        } else if (kind === 'document') {
+          await client.sendMessage(
+            origineMessage,
+            { document: { url: downloadUrl }, mimetype: 'audio/mpeg', fileName: `${result.title || safeTitle}.mp3` },
+            { quoted: ms }
+          );
+        } else {
+          await client.sendMessage(
+            origineMessage,
+            { video: { url: downloadUrl }, mimetype: 'video/mp4', fileName: `${result.title || result.filename || safeTitle}.mp4` },
+            { quoted: ms }
+          );
+        }
+      } catch (err) {
+        console.error(`[${nomCom.toUpperCase()}] Error:`, err);
+        await text(client, origineMessage, ms, 'An error occurred while processing your request.');
+      }
+    }
+  );
+}
+
+registerChoice({ nomCom: "play", reaction: "🎵", askText: 'Please provide a song name or keyword.', banner: 'audio' });
+registerChoice({ nomCom: "video", reaction: "🎬", askText: 'Please provide a video name or keyword.', banner: 'video' });
+
+registerDeliver({ nomCom: "playaudio", kind: "audio", label: "MP3", reaction: "🎵" });
+registerDeliver({ nomCom: "playdoc", kind: "document", label: "MP3", reaction: "📄" });
+registerDeliver({ nomCom: "playvideo", kind: "video", label: "MP4", reaction: "🎬" });
