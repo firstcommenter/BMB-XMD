@@ -45,6 +45,13 @@ try {
   };
 }
 
+// Toxic-MD text frame. Defined here too, so this command never breaks even if lib/buttons.js is an old copy.
+const card = (typeof buttons.card === "function") ? buttons.card : (title, lines) => {
+  const list = Array.isArray(lines) ? lines : String(lines == null ? "" : lines).split("\n");
+  return `╭─❏ 「 ${title}」\n${list.map((l) => `│ ${l}`.trimEnd()).join("\n")}\n╰───────────────`;
+};
+if (typeof buttons.card !== "function") console.log("⚠️ lib/buttons.js is the OLD version - replace it with the new one to get the Toxic-style buttons.");
+
 const NEWSLETTER_JID = "120363382023564830@newsletter";
 const NEWSLETTER_NAME = "B.M.B TECH OFFICIAL";
 
@@ -80,7 +87,7 @@ async function sendBox(chatId, client, ms, title, message) {
 /** The same box, but with buttons under it. */
 function sendCard(chatId, client, title, message, buttonList) {
   return buttons.sendButtons(client, chatId, {
-    body: buttons.card(title, message),
+    body: card(title, message),
     title,
     buttons: buttonList,
   });
