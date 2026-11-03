@@ -5,8 +5,9 @@ const buttons = require("../../lib/buttons");
 const { generateWAMessageFromContent, proto, prepareWAMessageMedia } = require("@whiskeysockets/baileys");
 
 const BOT_NAME = "BMB-TECH";
-const API_BASE = "https://apiziaul.vercel.app/api/downloader";
-const API_TIMEOUT_MS = 30000;
+const API_BASE = "https://vidkraken.com/api/v2";
+const API_KEY = "efe5db76-0e0a-48fc-be5d-7b7dd1c5cb89";
+const API_TIMEOUT_MS = 60000;
 
 const buildCaption = (video) =>
   `*${BOT_NAME} MUSIC PLAYER*\n\n` +
@@ -20,30 +21,67 @@ const buildCaption = (video) =>
   `🔗 ${video.url}\n\n` +
   `Choose the format to download:`;
 
-async function fetchDownloadLink(endpoint, params) {
-  let lastError = null;
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      const response = await axios.get(`${API_BASE}/${endpoint}`, {
-        params,
+// Delay helper for polling status
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function fetchDownloadLink(videoUrl, format = "360") {
+  try {
+    // Step 1: Submit download request via POST
+    const postResponse = await axios.post(
+      `${API_BASE}/download`,
+      { url: videoUrl, format: format },
+      {
+        headers: {
+          "Authorization": `Bearer ${API_KEY}`,
+          "Content-Type": "application/json"
+        },
         timeout: API_TIMEOUT_MS,
-      });
-      const data = response && response.data;
-      if (data && data.status && data.result && data.result.downloadUrl) {
-        return data.result;
       }
-      lastError = new Error("The download API did not return a link.");
-    } catch (error) {
-      lastError = error;
+    );
+
+    const jobId = postResponse.data && (postResponse.data.jobId || postResponse.data.id || postResponse.data.result?.jobId);
+    
+    // If link is provided directly without a job ID
+    if (postResponse.data && postResponse.data.downloadUrl) {
+      return postResponse.data.downloadUrl;
     }
+
+    if (!jobId) {
+      throw new Error("Failed to obtain download jobId from API.");
+    }
+
+    // Step 2 & 3: Poll for status until the file is ready
+    for (let attempt = 1; attempt <= 15; attempt++) {
+      await delay(3000); // Wait 3 seconds per attempt
+      const statusResponse = await axios.get(
+        `${API_BASE}/download/${jobId}`,
+        {
+          headers: {
+            "Authorization": `Bearer ${API_KEY}`
+          },
+          timeout: API_TIMEOUT_MS,
+        }
+      );
+
+      const resData = statusResponse.data;
+      if (resData) {
+        if (resData.status === "completed" && (resData.downloadUrl || resData.result?.downloadUrl)) {
+          return resData.downloadUrl || resData.result.downloadUrl;
+        }
+        if (resData.status === "failed") {
+          throw new Error("Download process failed on server.");
+        }
+      }
+    }
+    throw new Error("Download timed out waiting for server processing.");
+  } catch (error) {
+    throw error;
   }
-  throw lastError;
 }
 
 const sendText = (client, to, ms, message) =>
   client.sendMessage(to, { text: message }, { quoted: ms });
 
-/** Sends one interactive card, with the YouTube thumbnail in its media header. */
 async function sendMusicCard(chatId, client, video, query, prefix) {
   const p = prefix || ".";
   const media = await prepareWAMessageMedia(
@@ -89,7 +127,6 @@ async function showFormatChoices(chatId, client, ms, query, prefix) {
   try {
     return await sendMusicCard(chatId, client, video, query, prefix);
   } catch (error) {
-    // If media upload/interactive card fails, use the standard button helper as a graceful fallback.
     console.error("[PLAY] Image button card failed:", error && error.message ? error.message : error);
     const p = prefix || ".";
     return buttons.sendButtons(client, chatId, {
@@ -110,11 +147,10 @@ async function downloadMedia(chatId, client, ms, kind, query) {
   const video = search.videos && search.videos[0];
   if (!video) return sendText(client, chatId, ms, "No results found for your query.");
 
-  const result = kind === "video"
-    ? await fetchDownloadLink("ytmp4", { url: video.url })
-    : await fetchDownloadLink("ytplaymp3", { query });
-  const safeTitle = String(result.title || video.title).replace(/[\\/:*?"<>|]/g, "");
-  const downloadUrl = result.downloadUrl;
+  // Select format based on file type (audio uses default format or mp3, video uses 360 or your preference)
+  const formatType = kind === "video" ? "360" : "mp3";
+  const downloadUrl = await fetchDownloadLink(video.url, formatType);
+  const safeTitle = String(video.title).replace(/[\\/:*?"<>|]/g, "");
 
   if (kind === "audio") {
     return client.sendMessage(chatId, {
@@ -138,11 +174,10 @@ async function downloadMedia(chatId, client, ms, kind, query) {
   return client.sendMessage(chatId, {
     video: { url: downloadUrl },
     mimetype: "video/mp4",
-    fileName: `${String(result.title || result.filename || video.title).replace(/[\\/:*?"<>|]/g, "")}.mp4`,
+    fileName: `${safeTitle}.mp4`,
   }, { quoted: ms });
 }
 
-// .play <query> shows the three format buttons in one image card.
 bmbtz(
   { nomCom: "play", categorie: "Search", reaction: "🎵" },
   async (chatId, client, options) => {
@@ -165,7 +200,6 @@ bmbtz(
   }
 );
 
-// Keep .song and .video available; both show the same three image-button choices.
 for (const command of [
   { nomCom: "song", reaction: "🎶", ask: "Please provide a song name or keyword." },
   { nomCom: "video", reaction: "🎬", ask: "Please provide a video name or keyword." },
