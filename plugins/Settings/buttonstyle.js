@@ -45,8 +45,10 @@ bmbtz({
   const wanted = String((arg && arg[0]) || "").toLowerCase();
 
   if (!wanted) {
+    const oldFile = typeof buttons.card !== "function"
+      ? `⚠️ lib/buttons.js is the OLD version - replace it with the new one.\n\n` : "";
     return repondre(box("BUTTON STYLE",
-      `Current: *${current.toUpperCase()}*\n${INFO[current]}\n\n` +
+      `${oldFile}Current: *${current.toUpperCase()}*\n${INFO[current]}\n\n` +
       `${p}buttonstyle try      (see every style)\n` +
       `${p}buttonstyle toxic | list | native | text\n` +
       `${p}buttonstyle test     (a sample in the current style)\n\n` +
