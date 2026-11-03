@@ -4,10 +4,10 @@
  *
  *   .buttonstyle           shows the style in use
  *   .buttonstyle try       sends one sample card per style, each with its name - look at them and pick
- *   .buttonstyle toxic     separate rounded buttons with the bot picture, like the Toxic-MD menu (default)
+ *   .buttonstyle native    separate rounded buttons under the message, Toxic-MD frame (default)
  *   .buttonstyle list      a "Choose an option" picker
- *   .buttonstyle native    buttons stuck to the message, with a small reply arrow
  *   .buttonstyle text      no buttons, the commands are listed instead
+ *   .buttonstyle v2        experimental Toxic-MD ButtonV2 (WhatsApp may drop it silently)
  *   .buttonstyle test      sends one sample card in the style in use
  *
  * This works even when a style is not shown on your phone: the command always answers with plain text.
@@ -20,10 +20,10 @@ const LINE = "━━━━━━━━━━━━━━━━";
 const box = (title, body) => `📌 *${title}*\n${LINE}\n${body}\n${LINE}\n© bmb tech`;
 
 const INFO = {
-  toxic: "Separate rounded buttons under the message, with the bot picture - the Toxic-MD look (default).",
+  native: "Separate rounded buttons under the message, Toxic-MD frame (default).",
   list: "A \"Choose an option\" picker that opens a list.",
-  native: "Buttons stuck to the message, with a small reply arrow.",
   text: "No buttons. The options are listed as commands to type.",
+  v2: "Experimental Toxic-MD ButtonV2. If nothing appears, WhatsApp dropped it - go back with native.",
 };
 
 const sampleButtons = (p) => [
@@ -42,7 +42,8 @@ bmbtz({
 
   const p = prefixe || ".";
   const current = buttons.currentStyle();
-  const wanted = String((arg && arg[0]) || "").toLowerCase();
+  let wanted = String((arg && arg[0]) || "").toLowerCase();
+  if (["toxic", "wrapped", "legacy"].includes(wanted)) wanted = "native";
 
   if (!wanted) {
     const oldFile = typeof buttons.card !== "function"
@@ -50,9 +51,9 @@ bmbtz({
     return repondre(box("BUTTON STYLE",
       `${oldFile}Current: *${current.toUpperCase()}*\n${INFO[current]}\n\n` +
       `${p}buttonstyle try      (see every style)\n` +
-      `${p}buttonstyle toxic | list | native | text\n` +
+      `${p}buttonstyle native | list | text | v2\n` +
       `${p}buttonstyle test     (a sample in the current style)\n\n` +
-      `If you can not see the buttons at all, send ${p}buttonstyle list.`));
+      `If you can not see the buttons at all, send ${p}buttonstyle native.`));
   }
 
   // One sample card per style: look at them and keep the one that looks like Bmb-Tech.
@@ -60,7 +61,7 @@ bmbtz({
     await repondre(box("BUTTON STYLE",
       `Sending ${buttons.STYLES.length - 1} sample cards, one per style.\n` +
       `A card that does not appear = that style does not show on your phone.\n` +
-      `Then pick one, for example: ${p}buttonstyle toxic`));
+      `Then pick one, for example: ${p}buttonstyle native`));
     for (const style of buttons.STYLES.filter((x) => x !== "text")) {
       try {
         await buttons.sendButtons(client, dest, {
@@ -90,7 +91,7 @@ bmbtz({
   }
 
   if (!buttons.STYLES.includes(wanted)) {
-    return repondre(box("BUTTON STYLE", `Invalid option.\nUse: ${p}buttonstyle try | toxic | list | native | text | test`));
+    return repondre(box("BUTTON STYLE", `Invalid option.\nUse: ${p}buttonstyle try | native | list | text | v2 | test`));
   }
 
   if (wanted === current && String(getCachedSettingsSync().BUTTON_STYLE || "") === wanted) {
