@@ -2,6 +2,7 @@ const { bmbtz } = require("../../devbmb/bmbtz");
 const axios = require("axios");
 const yts = require("yt-search");
 const buttons = require("../../lib/buttons");
+const { generateWAMessageFromContent, proto, prepareWAMessageMedia } = require("@whiskeysockets/baileys");
 
 const BOT_NAME = "BMB-TECH";
 const API_BASE = "https://apiziaul.vercel.app/api/downloader";
@@ -42,22 +43,66 @@ async function fetchDownloadLink(endpoint, params) {
 const sendText = (client, to, ms, message) =>
   client.sendMessage(to, { text: message }, { quoted: ms });
 
+/** Sends one interactive card, with the YouTube thumbnail in its media header. */
+async function sendMusicCard(chatId, client, video, query, prefix) {
+  const p = prefix || ".";
+  const media = await prepareWAMessageMedia(
+    { image: { url: video.thumbnail } },
+    { upload: client.waUploadToServer }
+  );
+  const header = proto.Message.InteractiveMessage.Header.create({
+    hasMediaAttachment: true,
+    ...media,
+  });
+  const interactive = proto.Message.InteractiveMessage.create({
+    body: proto.Message.InteractiveMessage.Body.create({ text: buildCaption(video) }),
+    footer: proto.Message.InteractiveMessage.Footer.create({ text: buttons.FOOTER || "© BMB-TECH" }),
+    header,
+    nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
+      messageVersion: 1,
+      buttons: [
+        { name: "quick_reply", buttonParamsJson: JSON.stringify({ display_text: "🎵 Audio", id: `${p}play audio ${query}` }) },
+        { name: "quick_reply", buttonParamsJson: JSON.stringify({ display_text: "🎬 Video", id: `${p}play video ${query}` }) },
+        { name: "quick_reply", buttonParamsJson: JSON.stringify({ display_text: "📄 Song (Document)", id: `${p}play document ${query}` }) },
+      ],
+    }),
+  });
+  const content = {
+    viewOnceMessage: {
+      message: {
+        messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
+        interactiveMessage: interactive,
+      },
+    },
+  };
+  const message = generateWAMessageFromContent(chatId, content, {
+    userJid: (client.user && client.user.id) || "",
+  });
+  if (typeof client.rememberSentId === "function") client.rememberSentId(message.key.id);
+  await client.relayMessage(chatId, message.message, { messageId: message.key.id });
+}
+
 async function showFormatChoices(chatId, client, ms, query, prefix) {
   const search = await yts(query);
   const video = search.videos && search.videos[0];
   if (!video) return sendText(client, chatId, ms, "No results found for your query.");
-
-  const p = prefix || ".";
-  return buttons.sendButtons(client, chatId, {
-    body: buildCaption(video),
-    title: "MUSIC DOWNLOAD",
-    thumbnail: video.thumbnail,
-    buttons: [
-      { text: "🎵 Audio", id: `${p}play audio ${query}` },
-      { text: "🎬 Video", id: `${p}play video ${query}` },
-      { text: "📄 Song (Document)", id: `${p}play document ${query}` },
-    ],
-  });
+  try {
+    return await sendMusicCard(chatId, client, video, query, prefix);
+  } catch (error) {
+    // If media upload/interactive card fails, use the standard button helper as a graceful fallback.
+    console.error("[PLAY] Image button card failed:", error && error.message ? error.message : error);
+    const p = prefix || ".";
+    return buttons.sendButtons(client, chatId, {
+      body: buildCaption(video),
+      title: "MUSIC DOWNLOAD",
+      thumbnail: video.thumbnail,
+      buttons: [
+        { text: "🎵 Audio", id: `${p}play audio ${query}` },
+        { text: "🎬 Video", id: `${p}play video ${query}` },
+        { text: "📄 Song (Document)", id: `${p}play document ${query}` },
+      ],
+    });
+  }
 }
 
 async function downloadMedia(chatId, client, ms, kind, query) {
@@ -97,8 +142,7 @@ async function downloadMedia(chatId, client, ms, kind, query) {
   }, { quoted: ms });
 }
 
-// .play <query> shows the three format buttons. Button selections return to .play
-// with a format argument, which starts the corresponding download.
+// .play <query> shows the three format buttons in one image card.
 bmbtz(
   { nomCom: "play", categorie: "Search", reaction: "🎵" },
   async (chatId, client, options) => {
@@ -109,9 +153,7 @@ bmbtz(
       : null;
     const query = (selectedKind ? args.slice(1) : args).join(" ").trim();
 
-    if (!query) {
-      return sendText(client, chatId, ms, "Please provide a song name or keyword.");
-    }
+    if (!query) return sendText(client, chatId, ms, "Please provide a song name or keyword.");
 
     try {
       if (selectedKind) return await downloadMedia(chatId, client, ms, selectedKind, query);
@@ -123,7 +165,7 @@ bmbtz(
   }
 );
 
-// Keep .song and .video available; both show the same three choices as .play.
+// Keep .song and .video available; both show the same three image-button choices.
 for (const command of [
   { nomCom: "song", reaction: "🎶", ask: "Please provide a song name or keyword." },
   { nomCom: "video", reaction: "🎬", ask: "Please provide a video name or keyword." },
