@@ -20,6 +20,13 @@ try {
   };
 }
 
+// Toxic-MD text frame. Defined here too, so this command never breaks even if lib/buttons.js is an old copy.
+const card = (typeof buttons.card === "function") ? buttons.card : (title, lines) => {
+  const list = Array.isArray(lines) ? lines : String(lines == null ? "" : lines).split("\n");
+  return `╭─❏ 「 ${title}」\n${list.map((l) => `│ ${l}`.trimEnd()).join("\n")}\n╰───────────────`;
+};
+if (typeof buttons.card !== "function") console.log("⚠️ lib/buttons.js is the OLD version - replace it with the new one to get the Toxic-style buttons.");
+
 /**
  * antilink - with buttons (Toxic-MD style: separate rounded buttons under the message)
  *
@@ -120,7 +127,7 @@ bmbtz({ nomCom: "antilink", alias: ["antilinks"], categorie: 'Group', reaction: 
     // .antilink on  -> ask what should happen to a link (buttons: Delete / Remove)
     if (sub === 'on') {
       return sendCard(
-        buttons.card("ANTILINK MODE", `What should happen when a member sends a link?\n\nDELETE - the link is deleted\nREMOVE - the link is deleted and the member is removed\n\nOptions:\n${p}antilink delete\n${p}antilink remove`),
+        card("ANTILINK MODE", `What should happen when a member sends a link?\n\nDELETE - the link is deleted\nREMOVE - the link is deleted and the member is removed\n\nOptions:\n${p}antilink delete\n${p}antilink remove`),
         [
           { text: "🗑️ DELETE", id: `${p}antilink delete` },
           { text: "🚫 REMOVE", id: `${p}antilink remove` },
@@ -135,7 +142,7 @@ bmbtz({ nomCom: "antilink", alias: ["antilinks"], categorie: 'Group', reaction: 
     const action = !masterOn ? '-' : removeOn ? 'Delete + Remove' : warnOn ? 'Delete + Warn' : 'Delete only';
 
     return sendCard(
-      buttons.card("ANTILINK", `Status: ${masterOn ? 'ON ✅' : 'OFF ❌'}\nAction: ${action}\n\nOptions:\n${p}antilink on\n${p}antilink off\n\nExtra: ${p}antilink warn on/off`),
+      card("ANTILINK", `Status: ${masterOn ? 'ON ✅' : 'OFF ❌'}\nAction: ${action}\n\nOptions:\n${p}antilink on\n${p}antilink off\n\nExtra: ${p}antilink warn on/off`),
       [
         { text: "✅ ON", id: `${p}antilink on` },
         { text: "❌ OFF", id: `${p}antilink off` },
