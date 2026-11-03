@@ -78,7 +78,7 @@ const CAPTION_LIMIT = process.env.MENU_CAPTION_LIMIT !== undefined && !Number.is
 function groupCommands(commands) {
   const groups = new Map();
   for (const c of commands || []) {
-    if (!c || !c.nomCom) continue;
+    if (!c || !c.nomCom || c.hidden) continue; // hidden = helper commands behind buttons
     const cat = c.categorie || "Other";
     if (!groups.has(cat)) groups.set(cat, []);
     groups.get(cat).push(c.nomCom);
