@@ -18,8 +18,8 @@
  *      lib/settingsCache.js's write-through cache), matching how
  *      BMB-TECH keeps bot settings in its database instead of app.json.
  *
- * BUTTONS (the same style as .antilink and .welcome):
- *   .anticall (and every other on/off command)  -> status + buttons  [On] [Off]
+ * BUTTONS (Toxic-MD style: separate rounded buttons under the message, with the bot picture):
+ *   .anticall (and every other on/off command)  -> status + buttons  [✅ ON] [❌ OFF]
  *   .mode              -> status + buttons  [Public] [Private] [More]   ([More] -> [Group] [Inbox] [Back])
  *   .setwarnlimit      -> status + buttons with common limits (3, 5, 10)
  *   .setprefix         -> status + buttons with common prefixes (. ! /)
@@ -39,6 +39,7 @@ try {
   console.log("⚠️ [settings] lib/buttons.js is missing - upload it to get the buttons. Using plain text for now.");
   buttons = {
     boldFont: (t) => String(t),
+    card: (t, m) => `${t}\n${m}`,
     sendButtons: async (client, jid, { body, buttons: list = [] }) =>
       client.sendMessage(jid, { text: `${body}\n\nType one of these:\n${list.map((b) => "• " + b.id).join("\n")}` }),
   };
@@ -79,8 +80,7 @@ async function sendBox(chatId, client, ms, title, message) {
 /** The same box, but with buttons under it. */
 function sendCard(chatId, client, title, message, buttonList) {
   return buttons.sendButtons(client, chatId, {
-    body: boxText(title, message),
-    footer: "Settings • BMB-TECH",
+    body: buttons.card(title, message),
     title,
     buttons: buttonList,
   });
@@ -110,11 +110,10 @@ function registerToggleCommand(commandName, settingKey, enabledValue, disabledVa
 
     if (!arg[0]) {
       const isOn = String(current).toLowerCase() === String(enabledValue).toLowerCase();
-      const name = capitalize(commandName);
-      const card = `Status: ${isOn ? "ON ✅" : "OFF ❌"}\n\n👉 Choose an option below, or type:\n- *${p}${commandName} on*\n- *${p}${commandName} off*`;
+      const card = `Status: ${isOn ? "ON ✅" : "OFF ❌"}\n\nOptions:\n${p}${commandName} on\n${p}${commandName} off`;
       return sendCard(chatId, client, title, card, [
-        { text: buttons.boldFont(`${name} On`), id: `${p}${commandName} on` },
-        { text: buttons.boldFont(`${name} Off`), id: `${p}${commandName} off` },
+        { text: "✅ ON", id: `${p}${commandName} on` },
+        { text: "❌ OFF", id: `${p}${commandName} off` },
       ]);
     }
 
@@ -208,28 +207,27 @@ bmbtz({
   if (first === "more") {
     const info = ownerAccess.MODE_INFO[current];
     return sendCard(chatId, client, "BOT MODE",
-      `Current: ${info.emoji} *${info.label}*\n\n👥 *Group*  - commands work in groups only\n📩 *Inbox*  - commands work in DMs only\n\n👉 Choose an option below.`,
+      `Current: ${info.emoji} ${info.label} - tap to switch\n\nGROUP - commands work in groups only\nINBOX - commands work in DMs only`,
       [
-        { text: buttons.boldFont("Mode Group"), id: `${p}mode group` },
-        { text: buttons.boldFont("Mode Inbox"), id: `${p}mode inbox` },
-        { text: buttons.boldFont("Mode Back"), id: `${p}mode` },
+        { text: "👥 GROUP", id: `${p}mode group` },
+        { text: "📩 INBOX", id: `${p}mode inbox` },
+        { text: "⬅️ BACK", id: `${p}mode` },
       ]);
   }
 
   if (!arg[0]) {
     const info = ownerAccess.MODE_INFO[current];
     const help =
-      `Current: ${info.emoji} *${info.label}*\n${info.desc}\n\n` +
-      `👉 Choose an option below, or type:\n` +
-      `- *${p}mode public*  → everyone, everywhere\n` +
-      `- *${p}mode private* → owner / sudo only\n` +
-      `- *${p}mode group*   → groups only, DMs ignored\n` +
-      `- *${p}mode inbox*   → DMs only, groups ignored\n\n` +
-      `The owner can always use every command, in every mode.`;
+      `Current: ${info.emoji} ${info.label} - tap to switch\n${info.desc}\n\n` +
+      `PUBLIC  - everyone, everywhere\n` +
+      `PRIVATE - owner / sudo only\n` +
+      `GROUP   - groups only, DMs ignored\n` +
+      `INBOX   - DMs only, groups ignored\n\n` +
+      `Use: ${p}mode public/private/group/inbox`;
     return sendCard(chatId, client, "BOT MODE", help, [
-      { text: buttons.boldFont("Mode Public"), id: `${p}mode public` },
-      { text: buttons.boldFont("Mode Private"), id: `${p}mode private` },
-      { text: buttons.boldFont("Mode More"), id: `${p}mode more` },
+      { text: "🌐 PUBLIC", id: `${p}mode public` },
+      { text: "🔒 PRIVATE", id: `${p}mode private` },
+      { text: "➕ MORE", id: `${p}mode more` },
     ]);
   }
 
@@ -263,11 +261,11 @@ bmbtz({
   const p = prefixe || currentPrefix || ".";
 
   if (!arg[0]) {
-    const help = `Current prefix: *${currentPrefix}*\n\n👉 Choose an option below, or type:\n- *${p}setprefix <newprefix>*`;
+    const help = `Current prefix: ${currentPrefix}\n\nOptions:\n${p}setprefix <newprefix>`;
     return sendCard(chatId, client, "SET PREFIX", help, [
-      { text: "Prefix  .", id: `${p}setprefix .` },
-      { text: "Prefix  !", id: `${p}setprefix !` },
-      { text: "Prefix  /", id: `${p}setprefix /` },
+      { text: "🔣 PREFIX  .", id: `${p}setprefix .` },
+      { text: "🔣 PREFIX  !", id: `${p}setprefix !` },
+      { text: "🔣 PREFIX  /", id: `${p}setprefix /` },
     ]);
   }
 
@@ -304,11 +302,11 @@ bmbtz({
   const current = getCachedSettingsSync().WARN_COUNT ?? s.WARN_COUNT;
 
   if (!arg[0] || isNaN(Number(arg[0]))) {
-    const help = `Current limit: *${current}*\n\n👉 Choose an option below, or type:\n- *${p}setwarnlimit <number>*`;
+    const help = `Current limit: ${current}\n\nOptions:\n${p}setwarnlimit <number>`;
     return sendCard(chatId, client, "WARN LIMIT", help, [
-      { text: buttons.boldFont("Warn Limit 3"), id: `${p}setwarnlimit 3` },
-      { text: buttons.boldFont("Warn Limit 5"), id: `${p}setwarnlimit 5` },
-      { text: buttons.boldFont("Warn Limit 10"), id: `${p}setwarnlimit 10` },
+      { text: "⚠️ 3 WARNS", id: `${p}setwarnlimit 3` },
+      { text: "⚠️ 5 WARNS", id: `${p}setwarnlimit 5` },
+      { text: "⚠️ 10 WARNS", id: `${p}setwarnlimit 10` },
     ]);
   }
 
