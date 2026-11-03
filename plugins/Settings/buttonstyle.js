@@ -4,10 +4,9 @@
  *
  *   .buttonstyle           shows the style in use
  *   .buttonstyle try       sends one sample card per style, each with its name - look at them and pick
- *   .buttonstyle native    buttons stuck to the message, with a small reply arrow (default, shows everywhere)
- *   .buttonstyle toxic     separate rounded buttons like the Bmb-Tech menu (our own <biz> node)
- *   .buttonstyle wrapped   separate rounded buttons, wrapped so the library adds no second <biz> node
- *   .buttonstyle legacy    separate rounded buttons, sent with the library's own buttons API
+ *   .buttonstyle toxic     separate rounded buttons with the bot picture, like the Toxic-MD menu (default)
+ *   .buttonstyle list      a "Choose an option" picker
+ *   .buttonstyle native    buttons stuck to the message, with a small reply arrow
  *   .buttonstyle text      no buttons, the commands are listed instead
  *   .buttonstyle test      sends one sample card in the style in use
  *
@@ -21,10 +20,9 @@ const LINE = "━━━━━━━━━━━━━━━━";
 const box = (title, body) => `📌 *${title}*\n${LINE}\n${body}\n${LINE}\n© bmb tech`;
 
 const INFO = {
-  native: "Buttons stuck to the message, with a small reply arrow. Known to show.",
-  toxic: "Separate rounded buttons like the Bmb-Tech menu (our own <biz> node).",
-  wrapped: "Separate rounded buttons, wrapped so the library adds no second <biz> node.",
-  legacy: "Separate rounded buttons, sent with the library's own buttons API.",
+  toxic: "Separate rounded buttons under the message, with the bot picture - the Toxic-MD look (default).",
+  list: "A \"Choose an option\" picker that opens a list.",
+  native: "Buttons stuck to the message, with a small reply arrow.",
   text: "No buttons. The options are listed as commands to type.",
 };
 
@@ -50,9 +48,9 @@ bmbtz({
     return repondre(box("BUTTON STYLE",
       `Current: *${current.toUpperCase()}*\n${INFO[current]}\n\n` +
       `${p}buttonstyle try      (see every style)\n` +
-      `${p}buttonstyle native | toxic | wrapped | legacy | text\n` +
+      `${p}buttonstyle toxic | list | native | text\n` +
       `${p}buttonstyle test     (a sample in the current style)\n\n` +
-      `If you can not see a card at all, send ${p}buttonstyle native.`));
+      `If you can not see the buttons at all, send ${p}buttonstyle list.`));
   }
 
   // One sample card per style: look at them and keep the one that looks like Bmb-Tech.
@@ -67,7 +65,6 @@ bmbtz({
           style,
           mybotpic,
           body: `${LINE}\n🔘 Style: *${style.toUpperCase()}*\n${INFO[style]}\n\nPick it with:\n${p}buttonstyle ${style}\n${LINE}`,
-          footer: `Style ${style} • BMB-TECH`,
           title: style.toUpperCase(),
           buttons: sampleButtons(p),
         });
@@ -81,7 +78,6 @@ bmbtz({
     const used = await buttons.sendButtons(client, dest, {
       mybotpic,
       body: `${LINE}\n🔘 Button test\nStyle: ${current.toUpperCase()}\n\nTap a button below.\n${LINE}`,
-      footer: "Button test • BMB-TECH",
       title: "BUTTON TEST",
       buttons: sampleButtons(p),
     });
@@ -92,7 +88,7 @@ bmbtz({
   }
 
   if (!buttons.STYLES.includes(wanted)) {
-    return repondre(box("BUTTON STYLE", `Invalid option.\nUse: ${p}buttonstyle try | native | toxic | wrapped | legacy | text | test`));
+    return repondre(box("BUTTON STYLE", `Invalid option.\nUse: ${p}buttonstyle try | toxic | list | native | text | test`));
   }
 
   if (wanted === current && String(getCachedSettingsSync().BUTTON_STYLE || "") === wanted) {
