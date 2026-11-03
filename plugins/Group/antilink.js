@@ -14,19 +14,20 @@ try {
   console.log("⚠️ [antilink] lib/buttons.js is missing - upload it to get the buttons. Using plain text for now.");
   buttons = {
     boldFont: (t) => String(t),
+    card: (t, m) => `${t}\n${m}`,
     sendButtons: async (client, jid, { body, buttons: list = [] }) =>
       client.sendMessage(jid, { text: `${body}\n\nType one of these:\n${list.map((b) => "• " + b.id).join("\n")}` }),
   };
 }
 
 /**
- * antilink - with buttons (the same button style as the Bmb-Tech menu)
+ * antilink - with buttons (Toxic-MD style: separate rounded buttons under the message)
  *
- *   .antilink              -> status + buttons  [Antilink On] [Antilink Off]
- *   [Antilink On]          -> (.antilink on)     asks what to do:  [Antilink Delete] [Antilink Remove]
- *   [Antilink Delete]      -> (.antilink delete) turns antilink ON, links are only deleted
- *   [Antilink Remove]      -> (.antilink remove) turns antilink ON, links are deleted AND the sender is removed
- *   [Antilink Off]         -> (.antilink off)    turns antilink OFF
+ *   .antilink              -> status + buttons  [✅ ON] [❌ OFF]
+ *   [✅ ON]                -> (.antilink on)     asks what to do:  [🗑️ DELETE] [🚫 REMOVE]
+ *   [🗑️ DELETE]            -> (.antilink delete) turns antilink ON, links are only deleted
+ *   [🚫 REMOVE]            -> (.antilink remove) turns antilink ON, links are deleted AND the sender is removed
+ *   [❌ OFF]               -> (.antilink off)    turns antilink OFF
  *
  * The text commands of the earlier version still work:
  *   .antilink remove on|off      - turn the "also remove" part on or off by itself
@@ -59,7 +60,6 @@ bmbtz({ nomCom: "antilink", alias: ["antilinks"], categorie: 'Group', reaction: 
   const sendCard = (body, buttonList) =>
     buttons.sendButtons(client, dest, {
       body,
-      footer: "Antilink • BMB-TECH",
       title: "ANTILINK",
       buttons: buttonList,
     });
@@ -120,10 +120,10 @@ bmbtz({ nomCom: "antilink", alias: ["antilinks"], categorie: 'Group', reaction: 
     // .antilink on  -> ask what should happen to a link (buttons: Delete / Remove)
     if (sub === 'on') {
       return sendCard(
-`${FRAME_TOP("ANTILINK · MODE")}\n│ What should happen when a\n│ member sends a link?\n│\n│ 🗑️ *Delete* - the link is deleted\n│ 🚫 *Remove* - the link is deleted\n│    and the member is removed\n│\n│ Choose an option below, or type:\n│ ${p}antilink delete\n│ ${p}antilink remove\n${FRAME_BOTTOM}`,
+        buttons.card("ANTILINK MODE", `What should happen when a member sends a link?\n\nDELETE - the link is deleted\nREMOVE - the link is deleted and the member is removed\n\nOptions:\n${p}antilink delete\n${p}antilink remove`),
         [
-          { text: buttons.boldFont("Antilink Delete"), id: `${p}antilink delete` },
-          { text: buttons.boldFont("Antilink Remove"), id: `${p}antilink remove` },
+          { text: "🗑️ DELETE", id: `${p}antilink delete` },
+          { text: "🚫 REMOVE", id: `${p}antilink remove` },
         ]
       );
     }
@@ -135,10 +135,10 @@ bmbtz({ nomCom: "antilink", alias: ["antilinks"], categorie: 'Group', reaction: 
     const action = !masterOn ? '-' : removeOn ? 'Delete + Remove' : warnOn ? 'Delete + Warn' : 'Delete only';
 
     return sendCard(
-`${FRAME_TOP("ANTILINK")}\n│ Status : ${masterOn ? 'ON ✅' : 'OFF ❌'}\n│ Action : ${action}\n│\n│ Choose an option below, or type:\n│ ${p}antilink on\n│ ${p}antilink off\n│\n│ Extra: ${p}antilink warn on/off\n${FRAME_BOTTOM}`,
+      buttons.card("ANTILINK", `Status: ${masterOn ? 'ON ✅' : 'OFF ❌'}\nAction: ${action}\n\nOptions:\n${p}antilink on\n${p}antilink off\n\nExtra: ${p}antilink warn on/off`),
       [
-        { text: buttons.boldFont("Antilink On"), id: `${p}antilink on` },
-        { text: buttons.boldFont("Antilink Off"), id: `${p}antilink off` },
+        { text: "✅ ON", id: `${p}antilink on` },
+        { text: "❌ OFF", id: `${p}antilink off` },
       ]
     );
 
