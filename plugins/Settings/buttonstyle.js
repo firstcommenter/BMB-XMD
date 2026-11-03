@@ -4,10 +4,11 @@
  *
  *   .buttonstyle           shows the style in use
  *   .buttonstyle try       sends one sample card per style, each with its name - look at them and pick
- *   .buttonstyle native    separate rounded buttons under the message, Toxic-MD frame (default)
+ *   .buttonstyle native    picture + rounded buttons with a reply arrow (default, known to show)
+ *   .buttonstyle toxic     the exact Toxic-MD menu buttons (no arrows) - a sample card is sent right away
+ *   .buttonstyle v2        same as toxic with Toxic-MD's extra node - a sample card is sent right away
  *   .buttonstyle list      a "Choose an option" picker
  *   .buttonstyle text      no buttons, the commands are listed instead
- *   .buttonstyle v2        experimental Toxic-MD ButtonV2 (WhatsApp may drop it silently)
  *   .buttonstyle test      sends one sample card in the style in use
  *
  * This works even when a style is not shown on your phone: the command always answers with plain text.
@@ -20,10 +21,11 @@ const LINE = "━━━━━━━━━━━━━━━━";
 const box = (title, body) => `📌 *${title}*\n${LINE}\n${body}\n${LINE}\n© bmb tech`;
 
 const INFO = {
-  native: "Separate rounded buttons under the message, Toxic-MD frame (default).",
+  native: "Picture + message + rounded buttons with a reply arrow. Known to show (default).",
+  toxic: "The exact Toxic-MD menu look: picture, plain rounded buttons, no arrows. If nothing appears, send native.",
+  v2: "Same as toxic, with Toxic-MD's own extra node. Try it if toxic shows nothing. If nothing appears, send native.",
   list: "A \"Choose an option\" picker that opens a list.",
   text: "No buttons. The options are listed as commands to type.",
-  v2: "Experimental Toxic-MD ButtonV2. If nothing appears, WhatsApp dropped it - go back with native.",
 };
 
 const sampleButtons = (p) => [
@@ -43,7 +45,7 @@ bmbtz({
   const p = prefixe || ".";
   const current = buttons.currentStyle();
   let wanted = String((arg && arg[0]) || "").toLowerCase();
-  if (["toxic", "wrapped", "legacy"].includes(wanted)) wanted = "native";
+  if (["wrapped", "legacy"].includes(wanted)) wanted = "native";
 
   if (!wanted) {
     const oldFile = typeof buttons.card !== "function"
@@ -51,7 +53,7 @@ bmbtz({
     return repondre(box("BUTTON STYLE",
       `${oldFile}Current: *${current.toUpperCase()}*\n${INFO[current]}\n\n` +
       `${p}buttonstyle try      (see every style)\n` +
-      `${p}buttonstyle native | list | text | v2\n` +
+      `${p}buttonstyle native | toxic | v2 | list | text\n` +
       `${p}buttonstyle test     (a sample in the current style)\n\n` +
       `If you can not see the buttons at all, send ${p}buttonstyle native.`));
   }
@@ -91,12 +93,24 @@ bmbtz({
   }
 
   if (!buttons.STYLES.includes(wanted)) {
-    return repondre(box("BUTTON STYLE", `Invalid option.\nUse: ${p}buttonstyle try | native | list | text | v2 | test`));
+    return repondre(box("BUTTON STYLE", `Invalid option.\nUse: ${p}buttonstyle try | native | toxic | v2 | list | text | test`));
   }
 
   if (wanted === current && String(getCachedSettingsSync().BUTTON_STYLE || "") === wanted) {
     return repondre(box("BUTTON STYLE", `Already *${wanted.toUpperCase()}*.\n${INFO[wanted]}`));
   }
   await updateCachedSetting("BUTTON_STYLE", wanted);
-  return repondre(box("BUTTON STYLE", `Now *${wanted.toUpperCase()}*.\n${INFO[wanted]}\n\nSend ${p}buttonstyle test to see it.`));
+  await repondre(box("BUTTON STYLE", `Now *${wanted.toUpperCase()}*.\n${INFO[wanted]}\n\nSend ${p}buttonstyle test to see it.`));
+  // toxic / v2 can be dropped by WhatsApp, so show a sample right away: no card = send .buttonstyle native
+  if (wanted === "toxic" || wanted === "v2") {
+    try {
+      await buttons.sendButtons(client, dest, {
+        mybotpic, style: wanted,
+        body: `${LINE}\n🔘 Style: *${wanted.toUpperCase()}*\n\nIf you see this card with buttons, it works.\nNo card? Send ${p}buttonstyle native\n${LINE}`,
+        title: wanted.toUpperCase(),
+        buttons: sampleButtons(p),
+      });
+    } catch (e) { /* the text above already told what to do */ }
+  }
+  return;
 });
