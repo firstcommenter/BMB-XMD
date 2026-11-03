@@ -6,16 +6,12 @@ const BOT_NAME = 'BMB-TECH'; // Change as you want
 const NEWSLETTER_JID = '120363382023564830@newsletter';
 const NEWSLETTER_NAME = 'Bmb Tech Info';
 
-const API_BASE = 'https://apiziaul.vercel.app/api/downloader';
-const API_TIMEOUT_MS = 30000;
-
 /**
  * What the user sees (2 messages, nothing else):
  *   1. the picture with the details, sent as soon as the YouTube search is done
  *   2. the song / video itself
  *
- * To make it fast, the request that fetches the download link is started at the same time as
- * the search (audio) or at the same time as the caption is sent (video), instead of one after another.
+ * To make it fast, the download link is requested right after the search, while the picture is sent.
  */
 
 const buildCaption = (type, video) => {
@@ -46,23 +42,57 @@ const getContextInfo = (query = '', botName = BOT_NAME) => ({
   title: botName
 });
 
-/** Asks the download API for a link. One retry, because this API sometimes fails on the first try. */
-async function fetchDownloadLink(endpoint, params) {
+// Download API: https://apis.davidcyril.name.ng
+// If your key is required, set the DAVIDCYRIL_API_KEY environment variable (sent as the X-API-Key header).
+const API_BASE = 'https://apis.davidcyril.name.ng';
+const API_KEY = process.env.DAVIDCYRIL_API_KEY || '';
+const API_TIMEOUT_MS = 30000;
+
+/**
+ * The endpoints, tried in this order until one gives a link.
+ *   by "url" -> the YouTube link of the video that was found
+ *   by "q"   -> the title of the video that was found (search endpoint)
+ */
+const SOURCES = {
+  audio: [
+    { path: '/download/ytmp3',    by: 'url', pick: (r) => r.download_url },     // YouTube MP3
+    { path: '/download/ytmp3-v2', by: 'url', pick: (r) => r.download },         // YouTube MP3 V2
+    { path: '/play-v2',          by: 'q',   pick: (r) => r.audio && r.audio.url }, // Play Music V2
+  ],
+  video: [
+    { path: '/youtube/mp444',    by: 'url', pick: (r) => r.url },               // YouTube MP4 (V2)
+  ],
+};
+
+const anyLink = (r) => r.download_url || r.download || r.url || (r.audio && r.audio.url) || null;
+
+/**
+ * Gets a download link for the video that was found. kind: "audio" | "video".
+ * Every endpoint is tried once; the next one is used when it fails.
+ */
+async function getLink(kind, video, query) {
+  const headers = API_KEY ? { 'X-API-Key': API_KEY } : {};
   let lastError = null;
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  for (const src of SOURCES[kind]) {
     try {
-      const response = await axios.get(`${API_BASE}/${endpoint}`, { params, timeout: API_TIMEOUT_MS });
+      const params = src.by === 'q' ? { q: video.title || query } : { url: video.url };
+      const response = await axios.get(`${API_BASE}${src.path}`, { params, headers, timeout: API_TIMEOUT_MS });
       const data = response && response.data;
-      if (data && data.status && data.result && data.result.downloadUrl) return data.result;
-      lastError = new Error('The download API did not return a link.');
+      const ok = data && (data.success === true || data.status === true || data.status === 200) && data.result;
+      const link = ok ? (src.pick(data.result) || anyLink(data.result)) : null;
+      if (link) {
+        return { downloadUrl: link, title: data.result.title || '' };
+      }
+      lastError = new Error(`${src.path}: no link in the answer`);
     } catch (err) {
-      lastError = err;
+      lastError = new Error(`${src.path}: ${err && err.message ? err.message : err}`);
     }
+    console.log('[PLAY] source failed, trying the next one:', lastError.message);
   }
-  throw lastError;
+  throw lastError || new Error('No download source answered.');
 }
 
-/** Starts a request now and makes sure an early failure can never crash the bot while we wait for the search. */
+/** Starts a request now and makes sure an early failure can never crash the bot while we wait. */
 function startEarly(promiseFactory) {
   const promise = promiseFactory();
   promise.catch(() => {});
@@ -87,21 +117,13 @@ function registerCommand({ nomCom, reaction, kind, askText, label }) {
       if (!query) return text(client, origineMessage, ms, askText);
 
       try {
-        // Audio: the API takes the search words, so it can start at the same moment as the search.
-        const audioLinkEarly = kind !== 'video'
-          ? startEarly(() => fetchDownloadLink('ytplaymp3', { query }))
-          : null;
-
         const search = await yts(query);
         const video = search.videos[0];
         if (!video) return text(client, origineMessage, ms, 'No results found for your query.');
 
-        // Video: the API needs the YouTube link, so it starts right after the search...
-        const videoLinkEarly = kind === 'video'
-          ? startEarly(() => fetchDownloadLink('ytmp4', { url: video.url }))
-          : null;
+        // The download link is requested right after the search, while the picture is already on its way.
+        const linkEarly = startEarly(() => getLink(kind === 'video' ? 'video' : 'audio', video, query));
 
-        // ...while the picture with the details is already on its way.
         await client.sendMessage(
           origineMessage,
           {
@@ -114,7 +136,7 @@ function registerCommand({ nomCom, reaction, kind, askText, label }) {
 
         let result;
         try {
-          result = await (audioLinkEarly || videoLinkEarly);
+          result = await linkEarly;
         } catch (err) {
           console.error(`[${nomCom.toUpperCase()}] download link error:`, err && err.message ? err.message : err);
           return text(client, origineMessage, ms, `Failed to retrieve the ${label} download link.`);
@@ -146,7 +168,7 @@ function registerCommand({ nomCom, reaction, kind, askText, label }) {
             { quoted: ms }
           );
         } else {
-          const fileName = `${result.title || result.filename || safeTitle}.mp4`;
+          const fileName = `${result.title || safeTitle}.mp4`;
           await client.sendMessage(
             origineMessage,
             { video: { url: downloadUrl }, mimetype: 'video/mp4', fileName },
@@ -253,9 +275,7 @@ function registerDeliver({ nomCom, kind, label, reaction }) {
       try {
         let result;
         try {
-          result = kind === 'video'
-            ? await fetchDownloadLink('ytmp4', { url: video.url })
-            : await fetchDownloadLink('ytplaymp3', { query: video.title || query });
+          result = await getLink(kind === 'video' ? 'video' : 'audio', video, query);
         } catch (err) {
           console.error(`[${nomCom.toUpperCase()}] download link error:`, err && err.message ? err.message : err);
           return text(client, origineMessage, ms, `Failed to retrieve the ${label} download link.`);
@@ -287,7 +307,7 @@ function registerDeliver({ nomCom, kind, label, reaction }) {
         } else {
           await client.sendMessage(
             origineMessage,
-            { video: { url: downloadUrl }, mimetype: 'video/mp4', fileName: `${result.title || result.filename || safeTitle}.mp4` },
+            { video: { url: downloadUrl }, mimetype: 'video/mp4', fileName: `${result.title || safeTitle}.mp4` },
             { quoted: ms }
           );
         }
