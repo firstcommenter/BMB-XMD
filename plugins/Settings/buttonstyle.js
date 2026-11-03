@@ -4,8 +4,8 @@
  *
  *   .buttonstyle           shows the style in use
  *   .buttonstyle try       sends one sample card per style, each with its name - look at them and pick
- *   .buttonstyle native    picture + rounded buttons with a reply arrow (default, known to show)
- *   .buttonstyle toxic     the exact Toxic-MD menu buttons (no arrows) - a sample card is sent right away
+ *   .buttonstyle toxic     the exact Toxic-MD menu buttons, no arrows (default) - a sample card is sent right away
+ *   .buttonstyle native    picture + rounded buttons with a reply arrow
  *   .buttonstyle v2        same as toxic with Toxic-MD's extra node - a sample card is sent right away
  *   .buttonstyle list      a "Choose an option" picker
  *   .buttonstyle text      no buttons, the commands are listed instead
@@ -21,8 +21,8 @@ const LINE = "━━━━━━━━━━━━━━━━";
 const box = (title, body) => `📌 *${title}*\n${LINE}\n${body}\n${LINE}\n© bmb tech`;
 
 const INFO = {
-  native: "Picture + message + rounded buttons with a reply arrow. Known to show (default).",
-  toxic: "The exact Toxic-MD menu look: picture, plain rounded buttons, no arrows. If nothing appears, send native.",
+  native: "Picture + message + rounded buttons with a reply arrow. Known to show.",
+  toxic: "The exact Toxic-MD menu look: picture, plain rounded buttons, no arrows (default). If nothing appears, send native.",
   v2: "Same as toxic, with Toxic-MD's own extra node. Try it if toxic shows nothing. If nothing appears, send native.",
   list: "A \"Choose an option\" picker that opens a list.",
   text: "No buttons. The options are listed as commands to type.",
