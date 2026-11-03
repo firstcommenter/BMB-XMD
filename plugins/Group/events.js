@@ -15,6 +15,13 @@ try {
     };
 }
 
+// Toxic-MD text frame. Defined here too, so this command never breaks even if lib/buttons.js is an old copy.
+const card = (typeof buttons.card === "function") ? buttons.card : (title, lines) => {
+  const list = Array.isArray(lines) ? lines : String(lines == null ? "" : lines).split("\n");
+  return `╭─❏ 「 ${title}」\n${list.map((l) => `│ ${l}`.trimEnd()).join("\n")}\n╰───────────────`;
+};
+if (typeof buttons.card !== "function") console.log("⚠️ lib/buttons.js is the OLD version - replace it with the new one to get the Toxic-style buttons.");
+
 /**
  * Group features that are switched on and off:
  *   welcome, goodbye, antipromote, antidemote
@@ -91,7 +98,7 @@ bmbtz({
             const hasCustom = custom !== undefined && custom !== 'non';
 
             return buttons.sendButtons(client, dest, {
-                body: buttons.card(nomCom.toUpperCase(), `Status: ${isOn ? 'ON ✅' : 'OFF ❌'}\nMessage: ${hasCustom ? 'Custom' : 'Default'}\n\nOptions:\n${p}${nomCom} on\n${p}${nomCom} off\n\nChange the message:\n${p}set${nomCom} <text>`),
+                body: card(nomCom.toUpperCase(), `Status: ${isOn ? 'ON ✅' : 'OFF ❌'}\nMessage: ${hasCustom ? 'Custom' : 'Default'}\n\nOptions:\n${p}${nomCom} on\n${p}${nomCom} off\n\nChange the message:\n${p}set${nomCom} <text>`),
                 title: nomCom.toUpperCase(),
                 buttons: [
                     { text: "✅ ON", id: `${p}${nomCom} on` },
