@@ -9,6 +9,7 @@ try {
     console.log('⚠️ [welcome] lib/buttons.js is missing - upload it to get the buttons. Using plain text for now.');
     buttons = {
         boldFont: (t) => String(t),
+        card: (t, m) => `${t}\n${m}`,
         sendButtons: async (client, jid, { body, buttons: list = [] }) =>
             client.sendMessage(jid, { text: `${body}\n\nType one of these:\n${list.map((b) => '• ' + b.id).join('\n')}` }),
     };
@@ -90,13 +91,11 @@ bmbtz({
             const hasCustom = custom !== undefined && custom !== 'non';
 
             return buttons.sendButtons(client, dest, {
-                body:
-`${FRAME_TOP(nomCom.toUpperCase())}\n│ Status  : ${isOn ? 'ON ✅' : 'OFF ❌'}\n│ Message : ${hasCustom ? 'Custom' : 'Default'}\n│\n│ Choose an option below, or type:\n│ ${p}${nomCom} on\n│ ${p}${nomCom} off\n│\n│ Change the message:\n│ ${p}set${nomCom} <text>\n${FRAME_BOTTOM}`,
-                footer: `${nomCom.charAt(0).toUpperCase() + nomCom.slice(1)} • BMB-TECH`,
+                body: buttons.card(nomCom.toUpperCase(), `Status: ${isOn ? 'ON ✅' : 'OFF ❌'}\nMessage: ${hasCustom ? 'Custom' : 'Default'}\n\nOptions:\n${p}${nomCom} on\n${p}${nomCom} off\n\nChange the message:\n${p}set${nomCom} <text>`),
                 title: nomCom.toUpperCase(),
                 buttons: [
-                    { text: buttons.boldFont(`${nomCom.charAt(0).toUpperCase() + nomCom.slice(1)} On`), id: `${p}${nomCom} on` },
-                    { text: buttons.boldFont(`${nomCom.charAt(0).toUpperCase() + nomCom.slice(1)} Off`), id: `${p}${nomCom} off` },
+                    { text: "✅ ON", id: `${p}${nomCom} on` },
+                    { text: "❌ OFF", id: `${p}${nomCom} off` },
                 ],
             });
         }
