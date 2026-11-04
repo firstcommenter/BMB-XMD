@@ -8,7 +8,7 @@ const { downloadContentFromMessage } = require("@whiskeysockets/baileys");
 const { bmbtz } = require("../../devbmb/bmbtz");
 const groq = require("../../lib/groq");
 const mem = require("../../lib/aiMemory");
-const keys = require("../../keys");
+const keys = require("../../api");
 
 const LINE = "━━━━━━━━━━━━━━━━";
 const box = (title, body) => `${title}\n${LINE}\n${body}\n${LINE}\n© bmb tech`;
