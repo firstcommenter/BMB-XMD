@@ -46,7 +46,9 @@ const getContextInfo = (query = '', botName = BOT_NAME) => ({
 // If your key is required, set the DAVIDCYRIL_API_KEY environment variable (sent as the X-API-Key header).
 const API_BASE = 'https://apis.davidcyril.name.ng';
 const API_KEY = process.env.DAVIDCYRIL_API_KEY || '';
-const API_TIMEOUT_MS = 30000;
+// Converting a video can take much longer than a song, so it gets more time before we give up.
+const API_TIMEOUT_MS = { audio: 30000, video: 90000 };
+const MAX_VIDEO_BYTES = 90 * 1024 * 1024; // the biggest video the bot downloads itself
 
 /**
  * The endpoints, tried in this order until one gives a link.
@@ -67,11 +69,20 @@ const SOURCES = {
 
 const anyLink = (r) => r.download_url || r.download || r.url || (r.audio && r.audio.url) || null;
 
+const shortError = (err) => {
+  if (!err) return 'unknown error';
+  const status = err.response && err.response.status;
+  const body = err.response && err.response.data;
+  const detail = body && typeof body === 'object' ? (body.message || body.error || JSON.stringify(body)) : (typeof body === 'string' ? body : '');
+  const base = err.code === 'ECONNABORTED' ? 'timed out' : (err.message || String(err));
+  return `${status ? 'HTTP ' + status + ' ' : ''}${base}${detail ? ' - ' + String(detail).slice(0, 120) : ''}`.slice(0, 220);
+};
+
 /** Asks ONE endpoint for a link. Throws when it has none. */
-async function fetchFromSource(src, video, query) {
+async function fetchFromSource(kind, src, video, query) {
   const headers = API_KEY ? { 'X-API-Key': API_KEY } : {};
   const params = src.by === 'q' ? { q: video.title || query } : { url: video.url };
-  const response = await axios.get(`${API_BASE}${src.path}`, { params, headers, timeout: API_TIMEOUT_MS });
+  const response = await axios.get(`${API_BASE}${src.path}`, { params, headers, timeout: API_TIMEOUT_MS[kind] || 30000 });
   const data = response && response.data;
   const ok = data && (data.success === true || data.status === true || data.status === 200) && data.result;
   const link = ok ? (src.pick(data.result) || anyLink(data.result)) : null;
@@ -84,16 +95,18 @@ async function fetchFromSource(src, video, query) {
  * Every endpoint is tried once; the next one is used when it fails.
  */
 async function getLink(kind, video, query) {
-  let lastError = null;
+  const problems = [];
   for (const src of SOURCES[kind]) {
     try {
-      return await fetchFromSource(src, video, query);
+      return await fetchFromSource(kind, src, video, query);
     } catch (err) {
-      lastError = new Error(`${src.path}: ${err && err.message ? err.message : err}`);
-      console.log('[PLAY] source failed, trying the next one:', lastError.message);
+      problems.push(`${src.path}: ${shortError(err)}`);
+      console.log('[PLAY] source failed, trying the next one:', problems[problems.length - 1]);
     }
   }
-  throw lastError || new Error('No download source answered.');
+  const error = new Error(problems.join(' | ') || 'No download source answered.');
+  error.details = problems;
+  throw error;
 }
 
 /**
@@ -101,18 +114,41 @@ async function getLink(kind, video, query) {
  * could not download it), the next endpoint is tried. `send(result)` does the actual sending.
  */
 async function sendWithFallback(kind, video, query, send) {
-  let lastError = null;
+  const problems = [];
   for (const src of SOURCES[kind]) {
     try {
-      const result = await fetchFromSource(src, video, query);
+      const result = await fetchFromSource(kind, src, video, query);
       await send(result);
       return result;
     } catch (err) {
-      lastError = new Error(`${src.path}: ${err && err.message ? err.message : err}`);
-      console.log('[PLAY] source failed, trying the next one:', lastError.message);
+      problems.push(`${src.path}: ${shortError(err)}`);
+      console.log('[PLAY] source failed, trying the next one:', problems[problems.length - 1]);
     }
   }
-  throw lastError || new Error('No download source answered.');
+  const error = new Error(problems.join(' | ') || 'No download source answered.');
+  error.details = problems;
+  throw error;
+}
+
+/**
+ * Sends a video. WhatsApp downloads the link itself first; if that fails (some servers refuse it),
+ * the bot downloads the file and sends it from memory.
+ */
+async function sendVideoFile(client, to, ms, result, fallbackName) {
+  const fileName = `${result.title || fallbackName}.mp4`;
+  try {
+    return await client.sendMessage(to, { video: { url: result.downloadUrl }, mimetype: 'video/mp4', fileName }, { quoted: ms });
+  } catch (firstError) {
+    console.log('[PLAY] sending the link failed, downloading the video first:', shortError(firstError));
+    const file = await axios.get(result.downloadUrl, {
+      responseType: 'arraybuffer',
+      timeout: 120000,
+      maxContentLength: MAX_VIDEO_BYTES,
+      maxBodyLength: MAX_VIDEO_BYTES,
+      headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36' },
+    });
+    return client.sendMessage(to, { video: Buffer.from(file.data), mimetype: 'video/mp4', fileName }, { quoted: ms });
+  }
 }
 
 /** Starts a request now and makes sure an early failure can never crash the bot while we wait. */
@@ -297,6 +333,9 @@ function registerDeliver({ nomCom, kind, label, reaction }) {
       const { video, query } = item;
       const safeTitle = video.title.replace(/[\\/:*?"<>|]/g, '');
       try {
+        if (kind === 'video') {
+          await text(client, origineMessage, ms, 'Preparing your video, please wait...');
+        }
         await sendWithFallback(kind === 'video' ? 'video' : 'audio', video, query, async (result) => {
           const downloadUrl = result.downloadUrl;
           if (kind === 'audio') {
@@ -320,16 +359,13 @@ function registerDeliver({ nomCom, kind, label, reaction }) {
               { quoted: ms }
             );
           } else {
-            await client.sendMessage(
-              origineMessage,
-              { video: { url: downloadUrl }, mimetype: 'video/mp4', fileName: `${result.title || safeTitle}.mp4` },
-              { quoted: ms }
-            );
+            await sendVideoFile(client, origineMessage, ms, result, safeTitle);
           }
         });
       } catch (err) {
         console.error(`[${nomCom.toUpperCase()}] Error:`, err && err.message ? err.message : err);
-        await text(client, origineMessage, ms, `Failed to send the ${label} file. Please try again in a moment.`);
+        const why = err && err.details && err.details.length ? `\n\nReason:\n${err.details.join('\n')}` : '';
+        await text(client, origineMessage, ms, `Failed to send the ${label} file. Please try again in a moment.${why}`);
       }
     }
   );
